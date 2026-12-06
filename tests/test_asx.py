@@ -221,7 +221,39 @@ class Directors(TempDir):
         self.assertEqual(sale["value_aud"], 331000.0)
         self.assertTrue(sale["late"])
 
+    # Real pdftotext -layout output wraps the printed hint ("...dividend reinvestment
+    # plan...") around the director's answer. These fixtures copy that layout.
+    def test_layout_hint_interleaved_sale_and_allocation(self):
+        rows = directors.parse_notice(self.text("3y-TEST-LAYOUT-SALE.txt"), D(2026, 11, 13), "SRL", "K")
+        self.assertEqual(len(rows), 1)
+        r = rows[0]
+        self.assertEqual(r["kind"], "on_market_sale")
+        self.assertEqual(r["signal"], "SELL")
+        self.assertEqual(r["disposed"], 169702)
+        self.assertEqual(r["acquired"], 105112)
+        self.assertNotIn("reinvestment", r["nature_text"].lower())
+        self.assertNotIn("example", r["nature_text"].lower())
+        self.assertTrue(r["check"])
+        self.assertTrue(any("also acquired 105,112" in w for w in r["check_why"]))
+
+    def test_layout_grant_eligible_to_vest_is_a_grant(self):
+        rows = directors.parse_notice(self.text("3y-TEST-LAYOUT-GRANT.txt"), D(2026, 11, 11), "SML", "K")
+        r = rows[0]
+        self.assertEqual(r["kind"], "plan_issue")
+        self.assertEqual(r["signal"], "-")
+        self.assertEqual(r["disposed"], 0)            # "Not applicable" is nil
+        self.assertIn("Plan that are eligible", r["nature_text"])   # the answer's own words survive
+        self.assertFalse(any("also mentions" in w for w in r.get("check_why", [])))
+
+    def test_layout_hint_far_below_answer_is_still_removed(self):
+        rows = directors.parse_notice(self.text("3y-TEST-LAYOUT-VEST.txt"), D(2026, 12, 4), "SRL", "K")
+        r = rows[0]
+        self.assertEqual(r["kind"], "exercise_or_vesting")
+        self.assertNotIn("buy-back", r["nature_text"].lower())
+        self.assertFalse(any("also mentions" in w for w in r.get("check_why", [])))
+
     def test_share_count_and_money(self):
+        self.assertEqual(directors.share_count("Not applicable"), (0, True))
         self.assertEqual(directors.share_count("Nil"), (0, True))
         self.assertEqual(directors.share_count("5,949 Invia Custodian  433 Invia Custodian")[0], 6382)
         self.assertEqual(directors.money_in("$0.007 per share"), (None, 0.007))

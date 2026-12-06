@@ -75,9 +75,55 @@ MONTHS = {m: i for i, m in enumerate(
     ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)}
 
 
+# The hint printed under "Nature of change" on every Appendix 3Y. In a two-column
+# PDF (pdftotext -layout) its words are wrapped and interleaved with the
+# director's own answer, so a single regex cannot remove it.
+FORM_HINT = ("example on-market trade off-market trade exercise of options issue of "
+             "securities under dividend reinvestment plan participation in buy-back").split()
+
+
+def _hint_word(tok):
+    return tok.lower().strip(",.:;").replace("‑", "-").replace("–", "-")
+
+
+def strip_form_hint(text):
+    """Remove the printed 'Example: on-market trade, ...' hint word by word.
+
+    From each line that starts with 'Example:', walk the following lines and
+    blank out the hint's words in order, only from the start of each line;
+    the first word that does not match is the director's answer and stays."""
+    lines = text.replace("\r", "").split("\n")
+    i = 0
+    while i < len(lines):
+        toks = list(re.finditer(r"\S+", lines[i]))
+        if not toks or _hint_word(toks[0].group()) != "example":
+            i += 1
+            continue
+        k = 0
+        j = i
+        while j < len(lines) and j < i + 30 and k < len(FORM_HINT):
+            ln = lines[j]
+            if re.match(r"\s*Part\s+2\b", ln):
+                break
+            cut = []
+            for m in re.finditer(r"\S+", ln):
+                if k < len(FORM_HINT) and _hint_word(m.group()) == FORM_HINT[k]:
+                    cut.append(m.span())
+                    k += 1
+                else:
+                    break
+            for a, b in reversed(cut):
+                ln = ln[:a] + " " * (b - a) + ln[b:]
+            lines[j] = ln
+            j += 1
+        i = j if j > i else i + 1
+    return "\n".join(lines)
+
+
 # ------------------------------------------------------------------ text helpers
 
 def clean_text(text):
+    text = strip_form_hint(text)
     lines = []
     for ln in text.replace("\r", "").split("\n"):
         s = ln.strip()
@@ -145,7 +191,7 @@ def parse_date_text(s):
     return sorted(found)[-1][1]
 
 
-NIL = re.compile(r"^\s*(nil|n/?a|none|-|0)\b", re.I)
+NIL = re.compile(r"^\s*(nil|n/?a|none|not\s+applicable|-|0)\b", re.I)
 
 
 def share_count(s):
@@ -181,26 +227,63 @@ def money_in(s):
     return total, per
 
 
-def classify(nature, acquired, disposed):
+# What the director actually did, matched on the words of the answer. When a
+# notice names several, the one it names first is the kind; the rest go in a
+# CHECK note. "eligible to vest" (a grant's terms) is deliberately not vesting.
+SPECIFIC = [
+    ("drp", r"dividend reinvestment|\bdrp\b|distribution reinvestment"),
+    ("exercise_or_vesting", r"\bvest(ed|ing)\b|\bexercise[ds]?\b|\bconver(ted|sion)\b|\blapsed?\b|\bforfeit"),
+    ("plan_issue", r"\bgrant(ed)?\b|\ballocation\b|\ballocated\s+(to|under)\b|\bissue\s+of\b|\bissued\s+(to|under|pursuant)\b"
+                   r"|\ballot(ment|ted)\b"),
+    ("capital_raising", r"placement|entitlement|share purchase plan|\bspp\b|rights issue"),
+    ("buy_back", r"buy[- ]?back"),
+    ("off_market", r"off[- ]?market|\btransfer|\bgift|in specie"),
+]
+BROAD = [
+    ("exercise_or_vesting", r"exercise|vest|conversion|convert|lapse|perform"),
+    ("plan_issue", r"issue|grant|incentive|\blti\b|\bsti\b|equity plan|employee|remuneration|allot"),
+    ("capital_raising", r"offer"),
+    ("off_market", r"family"),
+]
+ON_SALE = re.compile(r"on[- ]?market\s+(sale|disposal|sell)|\bsold\b|\bsale\b|\bdispos", re.I)
+ON_BUY = re.compile(r"on[- ]?market\s+(purchase|acquisition|buy)|\bpurchas|\bbought\b", re.I)
+
+
+def classify_detail(nature, acquired, disposed):
+    """(kind, notes). notes say what else the notice mentions."""
     n = (nature or "").lower()
-    if re.search(r"on[- ]?market", n) and not re.search(r"off[- ]?market", n):
+    if re.search(r"\bon[- ]?market\b", n) and not re.search(r"\boff[- ]?market\b", n):
         if acquired and not disposed:
-            return "on_market_buy"
+            return "on_market_buy", []
         if disposed and not acquired:
-            return "on_market_sale"
-        return "on_market_mixed"
-    rules = [
-        ("drp", r"dividend reinvestment|\bdrp\b|distribution reinvestment"),
-        ("exercise_or_vesting", r"exercise|vest|conversion|convert|lapse|perform"),
-        ("plan_issue", r"issue|grant|incentive|\blti\b|\bsti\b|equity plan|employee|remuneration|allot"),
-        ("capital_raising", r"placement|entitlement|share purchase plan|\bspp\b|rights issue|offer"),
-        ("buy_back", r"buy[- ]?back"),
-        ("off_market", r"off[- ]?market|transfer|gift|in specie|family"),
-    ]
-    for name, rx in rules:
+            return "on_market_sale", []
+        sale, buy = ON_SALE.search(n), ON_BUY.search(n)
+        if sale and not buy:
+            return "on_market_sale", ["also acquired %s shares other than on-market (plan, vesting...)"
+                                      % ("{:,}".format(acquired) if acquired else "some")]
+        if buy and not sale:
+            return "on_market_buy", ["also disposed of %s shares other than on-market"
+                                     % ("{:,}".format(disposed) if disposed else "some")]
+        return "on_market_mixed", []
+    hits = []
+    for name, rx in SPECIFIC:
+        m = re.search(rx, n)
+        if m:
+            hits.append((m.start(), name))
+    if hits:
+        hits.sort()
+        kind = hits[0][1]
+        others = sorted({h[1] for h in hits} - {kind})
+        notes = ["also mentions: " + ", ".join(others)] if others else []
+        return kind, notes
+    for name, rx in BROAD:
         if re.search(rx, n):
-            return name
-    return "unknown"
+            return name, []
+    return "unknown", []
+
+
+def classify(nature, acquired, disposed):
+    return classify_detail(nature, acquired, disposed)[0]
 
 
 SIGNAL = {"on_market_buy": "BUY", "on_market_sale": "SELL"}
@@ -218,8 +301,13 @@ def parse_notice(text, lodged=None, asx_code=None, doc_id=None):
         dis, s2 = share_count(f.get("disposed"))
         total, per = money_in(f.get("consideration"))
         changed = parse_date_text(f.get("date_of_change"))
-        kind = classify(f.get("nature"), acq, dis)
-        qty = (acq or 0) + (dis or 0)
+        kind, notes = classify_detail(f.get("nature"), acq, dis)
+        if kind == "on_market_sale" and acq:
+            qty = dis or 0          # the value is for the shares sold, not the plan shares
+        elif kind == "on_market_buy" and dis:
+            qty = acq or 0
+        else:
+            qty = (acq or 0) + (dis or 0)
         if total is None and per is not None and qty:
             total = round(per * qty, 2)
         avg = round(total / qty, 4) if (total and qty) else per
@@ -241,7 +329,7 @@ def parse_notice(text, lodged=None, asx_code=None, doc_id=None):
             "nature_text": f.get("nature"),
             "check": False,
         }
-        reasons = []
+        reasons = list(notes)
         if not (s1 and s2):
             reasons.append("several holders or numbers: check the counts")
         if acq is None or dis is None:
