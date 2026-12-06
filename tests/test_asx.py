@@ -259,6 +259,67 @@ class Directors(TempDir):
         self.assertEqual(directors.money_in("$0.007 per share"), (None, 0.007))
         self.assertEqual(directors.money_in("$54,320.50"), (54320.5, None))
         self.assertEqual(directors.parse_date_text("Various - 3 and 5 Dec 2026"), D(2026, 12, 5))
+        self.assertEqual(directors.parse_date_text("24 and 25 September 2026"), D(2026, 9, 25))
+
+    # Found reading a 90-day ASX 200 scan against the PDFs (December 2026).
+    def test_money_per_share_wordings(self):
+        self.assertEqual(directors.money_in("AUD 2.2007 per share"), (None, 2.2007))
+        self.assertEqual(directors.money_in("$5.23 per Ordinary Share in Sample Ltd"), (None, 5.23))
+        self.assertEqual(directors.money_in("$6.0196 (average price per share)"), (None, 6.0196))
+        self.assertEqual(directors.money_in("$9.60 average per share"), (None, 9.6))
+        self.assertEqual(directors.money_in("Average price of $3.01 per share"), (None, 3.01))
+        self.assertEqual(directors.money_in("$80,004 (ave. $3.83 per security)"), (80004.0, 3.83))
+        self.assertEqual(directors.money_in("$53,408.00 (3,200 at $16.69)"), (53408.0, 16.69))
+        pairs = directors.trade_pairs("Sale of 15,813 Shares on 24 November 2026 (average price $119.16 per Share) "
+                                      "Sale of 8,687 Shares on 25 November 2026 (average price $120.02 per Share)")
+        self.assertEqual(pairs, [(15813, 119.16), (8687, 120.02)])
+
+    def test_counts_ignore_dates_and_plan_names(self):
+        self.assertEqual(directors.share_count("12,851 purchased on 28 October 2026"), (12851, True))
+        self.assertEqual(directors.share_count("49,000 Appendix 3Y")[0], 49000)
+        self.assertEqual(directors.share_count(
+            "361,323 Performance Rights under the F26 Long Term Incentive Plan. Fully paid ordinary shares Nil",
+            shares_only=True)[0] or 0, 0)
+        self.assertEqual(directors.held_total("2,485,576 Ordinary Shares, being: 65,073 (direct); 2,420,503"), 2485576)
+
+    def test_not_the_directors_own_on_market_trade(self):
+        k = directors.classify
+        self.assertEqual(k("Grant of 263,303 securities satisfied by on market acquisition as part of the FY26 STI", 1, 0),
+                         "plan_issue")
+        self.assertEqual(k("ON-MARKET TRADE Example: on-market trade, off-market trade, exercise of options", 1, 0),
+                         "on_market_buy")
+        self.assertEqual(k("On-market sale of an indirect holding in: and trade, off-market trade, 60,109 shares", 0, 1),
+                         "on_market_sale")
+        f = {"nature": "1. Application for units 2. On-market sale",
+             "consideration": "1. 1,000 units in Sample Fund 2. 95,844 units in Other Fund - Active ETF (ASX: OPPT)"}
+        self.assertEqual(directors.settle_on_market("on_market_sale", f, 0, 0, [], "SBK")[0], "other_security")
+
+    def test_layout_date_and_price_float_above_their_labels(self):
+        r = directors.parse_notice(self.text("3y-TEST-LAYOUT-FLOAT.txt"), D(2026, 10, 2), "SEN", "K")[0]
+        self.assertEqual(r["kind"], "on_market_buy")
+        self.assertEqual(r["date_of_change"], "2026-10-02")
+        self.assertEqual(r["acquired"], 5000)
+        self.assertEqual(r["value_aud"], 40617.26)
+
+    def test_layout_swapped_boxes_follow_the_holding(self):
+        r = directors.parse_notice(self.text("3y-TEST-LAYOUT-SWAP.txt"), D(2026, 12, 2), "SLB", "K")[0]
+        self.assertEqual(r["kind"], "on_market_buy")       # 4,000 -> 6,000 held: a buy, not a sale
+        self.assertEqual((r["acquired"], r["disposed"]), (2000, 0))
+        self.assertEqual(r["value_aud"], 33800.0)
+
+    def test_second_part_1_block_is_its_own_row(self):
+        rows = directors.parse_notice(self.text("3y-TEST-TWO-BLOCKS.txt"), D(2026, 11, 23), "SHL", "K")
+        sale = [r for r in rows if r["kind"] == "on_market_sale"]
+        self.assertEqual(len(sale), 1)
+        self.assertEqual(sale[0]["director"], "Daniel Sample")
+        self.assertEqual(sale[0]["disposed"], 141000)
+        self.assertEqual(sale[0]["value_aud"], 740250.0)
+        self.assertEqual(sale[0]["date_of_change"], "2026-11-20")
+
+    def test_transfer_between_own_holdings_is_not_a_sale(self):
+        r = directors.parse_notice(self.text("3y-TEST-OWN-TRANSFER.txt"), D(2026, 12, 7), "SSW", "K")[0]
+        self.assertEqual(r["kind"], "off_market")
+        self.assertEqual(r["signal"], "-")
 
     def test_scan_and_summary(self):
         rc, out, err = quiet(directors.main, ["--dir", self.dir, "--offline", FIX, "--now", "2026-12-07T08:30:00+11:00",

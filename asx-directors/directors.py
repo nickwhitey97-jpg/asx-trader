@@ -65,8 +65,9 @@ BOILERPLATE = [
     r"For personal use only",
     r"Rule 3\.19A\.2",
     r"Note: If consideration is non-cash, provide details and (an )?estimated valuation",
-    r"Example: on-market trade, off-market trade, exercise of options, issue of securities under\s+dividend reinvestment plan, participation in buy-back",
+    r"Example: on-market trade, off-market trade, exercise of options, issue of securities under\s+dividend reinvestment plan, participation in buy-\s*back",
     r"\(including registered holder\)",
+    r"\bAppendix 3Y\b",
     r"Note: Provide details of the circumstances giving rise to the relevant interest\.?",
 ]
 WATERMARK = {"F", "or", "p", "er", "so", "na", "l u", "se", "o", "nl", "y", "u", "l"}
@@ -138,16 +139,36 @@ def clean_text(text):
 
 
 def split_notices(text):
-    """One PDF can carry several notices; split at each 'Name of Director'."""
+    """One PDF can carry several notices; split at each 'Name of Director'.
+
+    One director's notice can also repeat Part 1 for a second holding (a new
+    'Direct or indirect interest' block on the next page): each block becomes
+    its own part, carrying the director's name."""
     idx = [m.start() for m in re.finditer(r"Name\s+of\s+Director", text)]
     if len(idx) <= 1:
-        return [text]
-    head = text[: idx[0]]
-    parts = []
-    for i, start in enumerate(idx):
-        end = idx[i + 1] if i + 1 < len(idx) else len(text)
-        parts.append(head + text[start:end])
-    return parts
+        parts = [text]
+    else:
+        head = text[: idx[0]]
+        parts = []
+        for i, start in enumerate(idx):
+            end = idx[i + 1] if i + 1 < len(idx) else len(text)
+            parts.append(head + text[start:end])
+    out = []
+    for p in parts:
+        blocks = [m.start() for m in re.finditer(r"Direct\s+or\s+indirect\s+interest", p)]
+        # only a block with its own 'Date of change' is a second Part 1, not a table row
+        blocks = [b for i, b in enumerate(blocks)
+                  if i == 0 or re.search(r"Date\s+of\s+change", p[b:(blocks[i + 1] if i + 1 < len(blocks) else len(p))])]
+        if len(blocks) <= 1:
+            out.append(p)
+            continue
+        name = re.search(r"Name\s+of\s+Director[^\n]*", p)
+        label = name.group(0) + "\n" if name else ""
+        out.append(p[: blocks[1]])
+        for i, start in enumerate(blocks[1:], 1):
+            end = blocks[i + 1] if i + 1 < len(blocks) else len(p)
+            out.append(label + p[start:end])
+    return out
 
 
 def extract_fields(text):
@@ -164,13 +185,18 @@ def extract_fields(text):
     return out
 
 
-def parse_date_text(s):
-    """Last date mentioned in s: '12 November 2026', '12/11/2026', '12-Nov-26', '12 Nov 26'."""
+DATE_WORDS = re.compile(r"(?<!\d)(?=(\d{1,2})(?:st|nd|rd|th)?[\s\-/.]+([A-Za-z]{3,9})[\s\-/.]+(\d{4}|\d{2}(?!\d)))")
+DATE_NUM = re.compile(r"(?<!\d)(\d{1,2})/(\d{1,2})/(\d{4}|\d{2}(?!\d))")
+
+
+def dates_in(s):
+    """[(position, date)] for every date in s. Lookahead matching, so '24 and 25
+    September 2026' still finds 25 September."""
     if not s:
-        return None
+        return []
     s = s.replace(",", " ")
     found = []
-    for m in re.finditer(r"(\d{1,2})(?:st|nd|rd|th)?[\s\-/.]+([A-Za-z]{3,9})[\s\-/.]+(\d{2,4})", s):
+    for m in DATE_WORDS.finditer(s):
         mon = MONTHS.get(m.group(2)[:3].lower())
         if mon:
             y = int(m.group(3))
@@ -179,35 +205,68 @@ def parse_date_text(s):
                 found.append((m.start(), dt.date(y, mon, int(m.group(1)))))
             except ValueError:
                 pass
-    for m in re.finditer(r"(\d{1,2})/(\d{1,2})/(\d{2,4})", s):
+    for m in DATE_NUM.finditer(s):
         y = int(m.group(3))
         y += 2000 if y < 100 else 0
         try:
             found.append((m.start(), dt.date(y, int(m.group(2)), int(m.group(1)))))
         except ValueError:
             pass
-    if not found:
-        return None
-    return sorted(found)[-1][1]
+    return sorted(found)
+
+
+def parse_date_text(s):
+    """Last date mentioned in s: '12 November 2026', '12/11/2026', '12-Nov-26', '12 Nov 26'."""
+    found = dates_in(s)
+    return found[-1][1] if found else None
+
+
+def strip_dates(s):
+    """s with its dates blanked, so '12,851 purchased on 28 October 2026' counts 12,851 only."""
+    s = re.sub(r"(?<!\d)\d{1,2}(?:st|nd|rd|th)?[\s\-/.]+(%s)[a-z]*[\s\-/.]+(\d{4}|\d{2}(?!\d))" % "|".join(MONTHS),
+               " ", s or "", flags=re.I)
+    return DATE_NUM.sub(" ", s)
 
 
 NIL = re.compile(r"^\s*(nil|n/?a|none|not\s+applicable|-|0)\b", re.I)
 
 
-def share_count(s):
+RIGHTS = re.compile(r"(?<![\d.,])\d{1,3}(?:,\d{3})+(?![\d.])\s+(?:[a-z]+\s+){0,2}(rights|options|rsus?|units)\b"
+                    r"|(?<![\d.,])\d+(?![\d.,])\s+(?:[a-z]+\s+){0,2}(rights|options|rsus?|units)\b", re.I)
+
+
+def share_count(s, shares_only=False):
     """Sum the share counts in a field such as '5,949 Ordinary Shares  433 Ordinary Shares'.
-    Returns (count, sure)."""
+    Returns (count, sure). shares_only leaves out counts of rights, options,
+    RSUs and fund units (granted, not traded)."""
     if not s or NIL.match(s):
         return 0, True
-    s2 = re.sub(r"\$\s*[\d,]+(\.\d+)?", " ", s)                 # money is not a count
+    s = strip_dates(s)
+    if shares_only:
+        s = RIGHTS.sub(" ", s)
+        if NIL.match(s.strip()) or not re.search(r"\d", s):
+            return 0, True
+    s2 = re.sub(r"(A\$|AUD|\$)\s*[\d,]+(\.\d+)?", " ", s)        # money is not a count
     s2 = re.sub(r"\b(19|20)\d{2}\b", " ", s2)                    # years
     s2 = re.sub(r"\d+(\.\d+)?\s*(%|cents?|c\b)", " ", s2, flags=re.I)
     s2 = re.sub(r"\b(no\.?|number|a/c|account|fund)\s*\d+\b", " ", s2, flags=re.I)
-    nums = [int(n.replace(",", "")) for n in re.findall(r"(?<![\d.])\d{1,3}(?:,\d{3})+(?![\d.])|(?<![\d.,])\d+(?![\d.,])", s2)]
+    # (no letters glued on: 'F26' and 'FY24' are plan names, not 26 or 24 shares)
+    nums = [int(n.replace(",", "")) for n in re.findall(
+        r"(?<![\d.A-Za-z])\d{1,3}(?:,\d{3})+(?![\d.])|(?<![\d.,A-Za-z])\d+(?![\d.,A-Za-z])", s2)]
     nums = [n for n in nums if n > 0]
     if not nums:
         return None, False
     return sum(nums), len(nums) == 1
+
+
+MONEY = re.compile(r"(?:A\$|AUD\s*\$?|\$)\s*([\d,]*\d(?:\.\d+)?)", re.I)
+PER_AFTER = re.compile(r"^\s*\(?\s*(?:average\s+|avg\.?\s+|ave\.?\s+)?(?:price\s+)?(per\b|each\b|/\s*(share|security|unit))"
+                       r"|^\s*\(?\s*(average|avg|ave)\b\.?(?![^)]{0,15}\$)", re.I)
+PER_BEFORE = re.compile(r"(\bat|@|price\s+of|price|\bave\.?|\bavg\.?|average)\s*$", re.I)
+# '3,200 at $16.69', 'Sale of 15,813 Shares on 24 November 2026 (average price $119.16 per Share)'
+PAIR = re.compile(r"(?<![\d.,$])(\d{1,3}(?:,\d{3})+|\d+)(?![\d.,])\s+(?:[A-Za-z]+\s+){0,3}?"
+                  r"(?:(?:shares?|securities|units)\b[^$]{0,60}?|)(?:at|@)?\s*\(?(?:average\s+price\s+)?"
+                  r"(?:A\$|AUD\s*\$?|\$)\s*([\d,]*\d(?:\.\d+)?)\s*(?:per|each|\(?average|\))", re.I)
 
 
 def money_in(s):
@@ -215,9 +274,9 @@ def money_in(s):
     if not s or NIL.match(s):
         return 0.0, None
     total, per = None, None
-    for m in re.finditer(r"\$\s*([\d,]+(?:\.\d+)?)\s*(per\s+(share|security|unit)|each|/\s*share)?", s, re.I):
+    for m in MONEY.finditer(s):
         v = float(m.group(1).replace(",", ""))
-        if m.group(2):
+        if PER_AFTER.match(s[m.end():m.end() + 40]) or PER_BEFORE.search(s[max(0, m.start() - 20):m.start()]):
             per = v if per is None else per
         else:
             total = (total or 0) + v
@@ -225,6 +284,17 @@ def money_in(s):
     if m and per is None:
         per = float(m.group(1)) / 100
     return total, per
+
+
+def trade_pairs(s):
+    """[(shares, price)] for each 'N shares ... $X per share' / 'N at $X' in s."""
+    out = []
+    for m in PAIR.finditer(strip_dates(s or "")):
+        n = int(m.group(1).replace(",", ""))
+        p = float(m.group(2).replace(",", ""))
+        if n > 0 and p > 0:
+            out.append((n, p))
+    return out
 
 
 # What the director actually did, matched on the words of the answer. When a
@@ -245,14 +315,32 @@ BROAD = [
     ("capital_raising", r"offer"),
     ("off_market", r"family"),
 ]
-ON_SALE = re.compile(r"on[- ]?market\s+(sale|disposal|sell)|\bsold\b|\bsale\b|\bdispos", re.I)
-ON_BUY = re.compile(r"on[- ]?market\s+(purchase|acquisition|buy)|\bpurchas|\bbought\b", re.I)
+ON_SALE = re.compile(r"on[- ]?\s*market\s+(sale|disposal|sell)|\bsold\b|\bsale\b|\bdispos", re.I)
+ON_BUY = re.compile(r"on[- ]?\s*market\s+(purchase|acquisition|buy)|\bpurchas|\bbought\b|\bacqui", re.I)
+ON_MARKET = re.compile(r"\bon[- ]?\s*market\b", re.I)
+# Pieces of the printed hint that survive when the PDF interleaves it with the
+# answer mid-line: 'trade, off-market trade,' is never the director's own words.
+HINT_BITS = re.compile(r"\btrade,\s*off[- ]market\s+trade,?|\boff[- ]market\s+trade,\s*exercise\s+of\s+options,?"
+                       r"|example:?\s+on[- ]market\s+trade", re.I)
+OWN_TRANSFER = re.compile(r"transfer(red|s)?\s+(in\s+)?between|no\s+change\s+in\s+the\s+director'?s\s+overall", re.I)
+FOR_INCENTIVE = re.compile(r"satisf\w*\s+by\s+(an\s+)?on[- ]?\s*market|on[- ]?\s*market\s+(acquisition|purchase)\s+"
+                           r"(as\s+part\s+of|under|pursuant\s+to)", re.I)
+# How many shares the on-market trade itself was, when the notice says so in words.
+OM_QTY = [
+    (re.compile(r"on[- ]?\s*market\s+(sale|disposal|purchase|acquisition)\s+of\s+(\d{1,3}(?:,\d{3})+|\d+)(?![\d.,])", re.I), 1, 2),
+    (re.compile(r"(\d{1,3}(?:,\d{3})+|\d+)(?![\d.,])\s+(?:[A-Za-z]+\s+){0,4}?(?:shares|securities)\s+(?:were\s+)?"
+                r"(acquired|purchased|bought|sold|disposed)\s+on[- ]?\s*market", re.I), 2, 1),
+]
 
 
 def classify_detail(nature, acquired, disposed):
     """(kind, notes). notes say what else the notice mentions."""
-    n = (nature or "").lower()
-    if re.search(r"\bon[- ]?market\b", n) and not re.search(r"\boff[- ]?market\b", n):
+    n = HINT_BITS.sub(" ", (nature or "")).lower()
+    if OWN_TRANSFER.search(n):
+        return "off_market", ["moved between the director's own holdings"]
+    if FOR_INCENTIVE.search(n):
+        return "plan_issue", ["shares bought on-market to satisfy an incentive award, not with the director's own money"]
+    if ON_MARKET.search(n) and not re.search(r"\boff[- ]?market\b", n):
         if acquired and not disposed:
             return "on_market_buy", []
         if disposed and not acquired:
@@ -289,6 +377,105 @@ def classify(nature, acquired, disposed):
 SIGNAL = {"on_market_buy": "BUY", "on_market_sale": "SELL"}
 
 
+def same_number(s, default):
+    """'141,000 Ordinary Shares 141,000 Ordinary Shares at $5.25': a PDF that prints
+    the same count twice traded it once."""
+    nums = re.findall(r"(?<![\d.,$])\d{1,3}(?:,\d{3})+(?![\d.,])", RIGHTS.sub(" ", strip_dates(s or "")))
+    return int(nums[0].replace(",", "")) if nums and len(set(nums)) == 1 else default
+
+
+def held_total(s):
+    """'2,485,576 Ordinary Shares, being: 65,073 (direct); 2,420,503 (indirect)': the
+    total before 'being' / 'consisting of' / 'comprising', not total + breakdown."""
+    m = re.match(r"\s*(?:[A-Za-z]+\s+){0,4}?(\d{1,3}(?:,\d{3})+|\d+)(?![\d.,])[^\d]{0,60}?"
+                 r"\b(being|consisting\s+of|comprising)\b", s or "", re.I)
+    return int(m.group(1).replace(",", "")) if m else None
+
+
+def settle_on_market(kind, f, acq, dis, notes, asx_code=None):
+    """Work out what an on-market notice actually traded.
+
+    Two-column PDFs shuffle the boxes, so the raw 'Number acquired / disposed'
+    can be swapped, include granted rights, or pick up dates. In order of
+    trust: the trade described in words ('on-market disposal of 150,000'),
+    then the change in shares held, then the boxes themselves (counting shares
+    only, not rights or options). Returns (kind, acquired, disposed, notes, sure)."""
+    words = " ".join(f.get(k) or "" for k in ("nature", "consideration", "acquired", "disposed", "held_after"))
+    boxes = " ".join(f.get(k) or "" for k in ("nature", "consideration", "acquired", "disposed"))
+    codes = set(re.findall(r"\(ASX:\s*([A-Z0-9]{3,6})\)", boxes))
+    other = None
+    if codes and asx_code and A.code(asx_code) not in codes:
+        other = sorted(codes)
+    # a numbered list: '3. On-market sale' is about item 3, '3. 95,844 units in ... (ASX: OPPT)'
+    item = re.search(r"(?<![\d,.])(\d)\.\s*on[- ]?\s*market\s+(sale|disposal|purchase|acquisition|trade)", boxes, re.I)
+    if item and asx_code:
+        what = re.search(r"(?<![\d,.])%s\.\s*[\d,.]+\s+(?:units|shares|securities)\s+in\s+[^()]{0,80}\(ASX:\s*([A-Z0-9]{3,6})\)"
+                         % item.group(1), boxes, re.I)
+        if what and what.group(1) != A.code(asx_code):
+            other = [what.group(1)]
+    if other:
+        return "other_security", acq, dis, notes + ["the on-market trade is in %s, not this company"
+                                                    % ", ".join(other)], False
+    for rx, gi, gn in OM_QTY:
+        m = rx.search(words)
+        if m:
+            n = int(m.group(gn).replace(",", ""))
+            sale = m.group(gi).lower() in ("sale", "disposal", "sold", "disposed")
+            notes = [x for x in notes if not x.startswith("also ")]   # those came from the shuffled boxes
+            return ("on_market_sale", 0, n, notes, True) if sale else ("on_market_buy", n, 0, notes, True)
+    a, sa = share_count(f.get("acquired"), shares_only=True)
+    d, sd = share_count(f.get("disposed"), shares_only=True)
+    before, sb = share_count(f.get("held_before"), shares_only=True)
+    after, sf = share_count(f.get("held_after"), shares_only=True)
+    a, d = a or 0, d or 0
+    sure = sa and sd
+    if not sd:
+        d = same_number(f.get("disposed"), d)
+    if not sa:
+        a = same_number(f.get("acquired"), a)
+    hb, hf = held_total(f.get("held_before")), held_total(f.get("held_after"))
+    if hb is not None and hf is not None:
+        before, after, sb, sf = hb, hf, True, True
+    if sb and sf and before is not None and after is not None and after != before:
+        delta = after - before
+        if delta > 0 and (a == 0 and d == delta or a + d == delta or (a == 0 and d == 0)):
+            a, d, sure = delta, 0, True
+        elif delta < 0 and (d == 0 and a == -delta or a + d == -delta or (a == 0 and d == 0)):
+            a, d, sure = 0, -delta, True
+    if a and not d:
+        kind = "on_market_buy"
+    elif d and not a:
+        kind = "on_market_sale"
+    else:
+        a, d = (acq if acq is not None else a), (dis if dis is not None else d)
+    return kind, a, d, notes, sure
+
+
+def change_date(f, lodged=None):
+    """The date the trade happened.
+
+    The latest date in 'Date of change' (or, when the PDF floated it, in the
+    box just above), the boxes for the numbers traded, and 'on-market sale on
+    <date>' in the nature; never after the notice was lodged."""
+    on = re.search(r"on[- ]?\s*market\s+\w+\s+on\s+(.{6,20}?\d{4})", f.get("nature") or "", re.I)
+    if on:
+        d = parse_date_text(on.group(1))
+        if d and (not lodged or d <= lodged):
+            return d
+    found = [d for _, d in dates_in(f.get("date_of_change"))]
+    if not found:
+        for k in ("indirect_nature", "direct_indirect"):
+            near = dates_in(f.get(k))
+            if near:
+                found = [near[-1][1]]
+                break
+    for k in ("acquired", "disposed"):
+        found += [d for _, d in dates_in(f.get(k))]
+    if lodged:
+        found = [d for d in found if d <= lodged]
+    return max(found) if found else None
+
+
 def parse_notice(text, lodged=None, asx_code=None, doc_id=None):
     """Parse one or more Appendix 3Y notices from pdftotext output."""
     text = clean_text(text)
@@ -297,18 +484,36 @@ def parse_notice(text, lodged=None, asx_code=None, doc_id=None):
         f = extract_fields(part)
         if not f.get("director"):
             continue
+        for k in ("held_before", "held_after"):
+            f[k] = re.sub(r"^(to\s+)?change\b\s*", "", f.get(k) or "", flags=re.I)
         acq, s1 = share_count(f.get("acquired"))
         dis, s2 = share_count(f.get("disposed"))
         total, per = money_in(f.get("consideration"))
-        changed = parse_date_text(f.get("date_of_change"))
+        if not total and per is None:
+            # the amount can float into the box beside it in a two-column PDF
+            total, per = money_in("in " + " ".join(f.get(k) or "" for k in ("acquired", "disposed")))
         kind, notes = classify_detail(f.get("nature"), acq, dis)
+        if kind == "unknown":
+            # 'On-market purchase' can land outside the Nature of change box too
+            around = " ".join(f.get(k) or "" for k in ("consideration", "held_after", "acquired", "disposed"))
+            if ON_MARKET.search(HINT_BITS.sub(" ", around)):
+                kind, notes = classify_detail(around, acq, dis)
+        if kind.startswith("on_market"):
+            kind, acq, dis, notes, sure = settle_on_market(kind, f, acq, dis, notes, asx_code)
+            if sure:
+                s1 = s2 = True
+        changed = change_date(f, lodged)
         if kind == "on_market_sale" and acq:
             qty = dis or 0          # the value is for the shares sold, not the plan shares
         elif kind == "on_market_buy" and dis:
             qty = acq or 0
         else:
             qty = (acq or 0) + (dis or 0)
-        if total is None and per is not None and qty:
+        pairs = trade_pairs(f.get("consideration"))
+        if kind.startswith("on_market") and pairs and (len(pairs) > 1 or total is None) \
+                and (not qty or sum(n for n, _ in pairs) == qty):
+            total = round(sum(n * p for n, p in pairs), 2)
+        elif total is None and per is not None and qty:
             total = round(per * qty, 2)
         avg = round(total / qty, 4) if (total and qty) else per
         row = {

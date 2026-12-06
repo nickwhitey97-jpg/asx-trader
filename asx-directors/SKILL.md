@@ -54,7 +54,11 @@ Reading PDFs needs `pdftotext` (poppler: `brew install poppler`, or
 | `plan_issue` | shares granted under an incentive plan | none |
 | `drp` | dividend reinvestment | none |
 | `capital_raising` | took up a placement, SPP or entitlement offer | weak |
-| `off_market` | transfer between their own entities, gift | none |
+| `off_market` | transfer between their own entities (even one done "via an on-market sale"), gift | none |
+| `other_security` | the on-market trade was in another security listed on the same notice (a fund's units, say) | none |
+
+Shares bought on-market *to satisfy an incentive award* are `plan_issue`:
+the company paid, not the director.
 
 ## The rules
 

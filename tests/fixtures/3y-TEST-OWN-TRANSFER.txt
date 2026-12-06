@@ -1,0 +1,31 @@
+                                                                                                                           Appendix 3Y
+                                                                                                   Change of Director's Interest Notice
+                        Name of entity              SAMPLE SOFTWARE LIMITED
+                        ABN                         55 666 777 888
+                        Name of Director            Peter Sample
+                        Date of last notice         09 November 2026
+
+                        Part 1 - Change of director's relevant interests in securities
+                        Direct or indirect interest               Direct
+                        Date of change                            01 December 2026
+                        No. of securities held prior to change    630,082 ordinary shares consisting of:
+                                                                  - 200,000 ordinary shares held directly
+                                                                  - 388,082 ordinary shares held by the Sample Superannuation Fund
+                                                                  - 42,000 ordinary shares held by Sample Investments Pty Ltd
+                        Class                                     Ordinary shares
+                        Number acquired                           Nil
+                                                                  Number transferred in between holding accounts 40,000
+                                                                  via an on-market sale
+                        Value/Consideration                       $220.00 per share
+                        No. of securities held after change       630,082 ordinary shares consisting of:
+                                                                  - 200,000 ordinary shares held directly
+                                                                  - 348,082 ordinary shares held by the Sample Superannuation Fund
+                                                                  - 82,000 ordinary shares held by Sample Investments Pty Ltd
+                        Nature of change                          Transfer between holding accounts of which the Director is a
+                                                                  director and beneficial holder via an on-market sale. There is
+                                                                  no change in the Director's overall holdings.
+                        Example: on-market trade, off-market trade, exercise of options, issue
+                        of securities under dividend reinvestment plan, participation in buy-
+                        back
+
+                        Part 2 - Change of director's interests in contracts
