@@ -1,0 +1,16 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "asx-trader",
+  "description": "ASX trader skills for Claude",
+  "owner": {
+    "name": "Nick White"
+  },
+  "plugins": [
+    {
+      "name": "asx-trader",
+      "description": "Ten Claude skills for trading ASX shares through CommSec, adapted from trader-skill.",
+      "source": "./",
+      "category": "productivity"
+    }
+  ]
+}

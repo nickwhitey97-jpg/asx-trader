@@ -1,0 +1,1 @@
+{"chart": {"result": [{"meta": {"currency": "AUD", "symbol": "WES.AX", "exchangeName": "ASX", "regularMarketPrice": 76.05, "chartPreviousClose": 75.8, "regularMarketTime": 1796361000, "longName": "WES.AX"}, "events": {"dividends": {"1771372800": {"amount": 0.95, "date": 1771372800}, "1787702400": {"amount": 1.11, "date": 1787702400}}}}], "error": null}}

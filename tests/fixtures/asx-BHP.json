@@ -1,0 +1,46 @@
+{
+ "data": {
+  "displayName": "BHP GROUP LIMITED",
+  "issueType": "CS",
+  "symbol": "BHP",
+  "xid": "60947",
+  "items": [
+   {
+    "announcementType": "PROGRESS REPORT",
+    "date": "2026-12-03T02:27:48.000Z",
+    "documentKey": "2924-03170541-3A708206",
+    "fileSize": "116KB",
+    "headline": "BHP approves Vicuna Stage 1 copper project and investment",
+    "isPriceSensitive": true,
+    "url": ""
+   },
+   {
+    "announcementType": "DIRECTOR'S INTEREST",
+    "date": "2026-12-02T06:10:00.000Z",
+    "documentKey": "TEST-BUY",
+    "fileSize": "90KB",
+    "headline": "Change of Director's Interest Notice - J Citizen",
+    "isPriceSensitive": false,
+    "url": ""
+   },
+   {
+    "announcementType": "COMPANY ADMINISTRATION",
+    "date": "2026-11-11T21:36:45.000Z",
+    "documentKey": "2924-03160816-3A706352",
+    "fileSize": "106KB",
+    "headline": "CFO Update",
+    "isPriceSensitive": false,
+    "url": ""
+   },
+   {
+    "announcementType": "PERIODIC REPORTS",
+    "date": "2026-11-22T21:24:06.000Z",
+    "documentKey": "2924-03164793-3A707123",
+    "fileSize": "8957KB",
+    "headline": "BHP Copper South Australia Investor Site Tour",
+    "isPriceSensitive": false,
+    "url": ""
+   }
+  ]
+ }
+}

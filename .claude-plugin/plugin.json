@@ -1,0 +1,19 @@
+{
+  "name": "asx-trader",
+  "description": "Ten Claude skills for the ASX: director trades (Appendix 3Y), announcements, market timing and price alerts, fundamentals, an ASX 200 screener, budget sizing for CommSec, risk limits, CommSec order tickets, Australian CGT and franking, and rebalancing. Never places an order.",
+  "version": "1.0.0",
+  "author": {
+    "name": "Nick White"
+  },
+  "license": "MIT",
+  "keywords": [
+    "asx",
+    "commsec",
+    "australia",
+    "shares",
+    "cgt",
+    "franking",
+    "appendix-3y"
+  ],
+  "skills": "./"
+}

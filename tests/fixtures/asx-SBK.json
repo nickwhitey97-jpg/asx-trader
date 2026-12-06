@@ -1,0 +1,24 @@
+{
+ "data": {
+  "displayName": "SAMPLE BANK LIMITED",
+  "symbol": "SBK",
+  "items": [
+   {
+    "announcementType": "DIRECTOR'S INTEREST",
+    "date": "2026-11-25T05:00:00.000Z",
+    "documentKey": "TEST-MULTI",
+    "headline": "Appendix 3Y x2",
+    "isPriceSensitive": false,
+    "url": ""
+   },
+   {
+    "announcementType": "TRADING HALT",
+    "date": "2026-11-26T22:30:00.000Z",
+    "documentKey": "K2",
+    "headline": "Trading Halt - pending capital raising",
+    "isPriceSensitive": true,
+    "url": ""
+   }
+  ]
+ }
+}

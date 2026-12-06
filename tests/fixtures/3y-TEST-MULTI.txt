@@ -1,0 +1,43 @@
+                                         Appendix 3Y
+                              Change of Director's Interest Notice x2
+
+Name of entity      SAMPLE BANK LIMITED
+ABN                 98 765 432 109
+
+Name of Director                          Robert JONES
+Date of last notice                       3 March 2026
+
+Direct or indirect interest                                  Direct
+Nature of indirect interest                                  N/A
+Date of change                                               20-Nov-26
+No. of securities held prior to change                       150,000 ordinary shares
+                                                             30,000 performance rights
+Class                                                        Ordinary shares / Performance rights
+Number acquired                                              30,000 ordinary shares
+Number disposed                                              30,000 performance rights
+Value/Consideration                                          Nil - vesting of performance rights
+Note: If consideration is non-cash, provide details and estimated valuation
+No. of securities held after change                          180,000 ordinary shares
+Nature of change                                             Vesting and conversion of performance rights under the
+Example: on-market trade, off-market trade, exercise of options, issue of securities under
+dividend reinvestment plan, participation in buy-back       Long Term Incentive Plan
+
+                                         Appendix 3Y
+                              Change of Director's Interest Notice
+
+Name of Director                          Susan LEE
+Date of last notice                       1 July 2026
+
+Direct or indirect interest                                  Direct
+Nature of indirect interest                                  N/A
+Date of change                                               13 November 2026
+No. of securities held prior to change                       25,000 ordinary shares
+Class                                                        Ordinary shares
+Number acquired                                              Nil
+Number disposed                                              10,000
+Value/Consideration                                          $33.10 per share
+Note: If consideration is non-cash, provide details and estimated valuation
+No. of securities held after change                          15,000 ordinary shares
+Nature of change                                             On-market sale
+Example: on-market trade, off-market trade, exercise of options, issue of securities under
+dividend reinvestment plan, participation in buy-back

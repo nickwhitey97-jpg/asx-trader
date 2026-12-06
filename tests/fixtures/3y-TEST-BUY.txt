@@ -1,0 +1,72 @@
+                                                                     Rule 3.19A.2
+
+                                         Appendix 3Y
+F
+                              Change of Director’s Interest Notice
+or
+
+Information or documents not available now must be given to ASX as soon as available. Information and
+documents given to ASX become ASX’s property and may be made public.
+
+Name of entity      EXAMPLE RESOURCES LIMITED
+ p
+ABN                 12 345 678 901
+er
+
+We (the entity) give ASX the following information under listing rule 3.19A.2 and as agent for the director for
+the purposes of section 205G of the Corporations Act.
+
+Name of Director                          Jane Mary CITIZEN
+so
+Date of last notice                       14 August 2026
+
+Part 1 - Change of director’s relevant interests in securities
+na
+In the case of a trust, this includes interests in the trust made available by the responsible entity of the trust
+
+Direct or indirect interest                                  Indirect
+
+Nature of indirect interest                                  Citizen Super Pty Ltd
+(including registered holder)                                <Citizen Super Fund A/C>
+Note: Provide details of the circumstances giving rise to the relevant interest.  Ms Citizen is a director and beneficiary
+
+Date of change                                               28 November 2026
+l u
+No. of securities held prior to change                       Direct: 12,000 ordinary shares
+                                                             Indirect: 40,000 ordinary shares
+Class                                                        Fully paid ordinary shares
+se
+Number acquired                                              20,000
+
+Number disposed                                              Nil
+ o
+Value/Consideration                                          $91,250.00
+Note: If consideration is non-cash, provide details and estimated
+valuation
+nl
+No. of securities held after change                          Direct: 12,000 ordinary shares
+                                                             Indirect: 60,000 ordinary shares
+y
+Nature of change                                             On-market trade
+Example: on-market trade, off-market trade, exercise of options, issue of securities under
+dividend reinvestment plan, participation in buy-back
+
++ See chapter 19 for defined terms.
+
+01/01/2011                                                                      Appendix 3Y Page 1
+
+Part 2 – Change of director’s interests in contracts
+
+Detail of contract                                           N/A
+Nature of interest                                           N/A
+Name of registered holder                                    N/A
+(if issued securities)
+Date of change                                               N/A
+No. and class of securities to which interest related prior N/A
+to change
+Interest acquired                                            N/A
+Interest disposed                                            N/A
+
+Part 3 – +Closed period
+Were the interests in the securities or contracts detailed above traded during a +closed period where prior written
+clearance was required?                                                  No
