@@ -20,6 +20,12 @@ They can change or fail without notice; the company's own 4D / 4E on ASX is
 the record (asx-news finds them). Franking is not in this data: add it by
 hand in trader/franking.json as {"CBA": 100} if you want it screened.
 
+Foreign companies quoted on the ASX as CDIs: the price is per CDI but the
+company's EPS is per share of its own stock. Where one share is several CDIs
+(ResMed 10, Life360 3), EPS is divided by that ratio before the P/E. Add or
+correct ratios in trader/cdi.json as {"RMD": 10}; check one by comparing the
+home-market price in A$ with the ASX price.
+
 --offline DIR reads ts-CODE.json, chart-CODE.json and fx-CUR.json instead.
 """
 
@@ -120,8 +126,18 @@ def derived_eps(ts, back=0):
     return None
 
 
-def metrics_for(asx_code, ts, price=None, price_ccy="AUD", divs=None, fx=None, franking=None, now=None):
-    """One metrics row. fx: A$ per 1 unit of the reporting currency."""
+# CDIs per share of the company's own stock, where it is not 1. Checked
+# 2026-12-07 against the home-market price: RMD (NYSE) 10.08, 360 (Nasdaq: LIF)
+# 3.03; NEM, XYZ, JHX, NWS, LNW, AAI, GLC, PAF, ORE, DPM, CSC, NXG and SX2 are 1.
+CDI_PER_SHARE = {"RMD": 10, "360": 3}
+
+
+def metrics_for(asx_code, ts, price=None, price_ccy="AUD", divs=None, fx=None, franking=None, now=None,
+                cdi=None):
+    """One metrics row. fx: A$ per 1 unit of the reporting currency.
+    cdi: CDIs per share (default from CDI_PER_SHARE; 1 when not listed)."""
+    if cdi is None:
+        cdi = CDI_PER_SHARE.get(A.code(asx_code), 1)
     date, rev, ccy = latest(ts, "TotalRevenue")
     _, rev0, _ = latest(ts, "TotalRevenue", 1)
     _, gp, _ = latest(ts, "GrossProfit")
@@ -161,6 +177,11 @@ def metrics_for(asx_code, ts, price=None, price_ccy="AUD", divs=None, fx=None, f
         else:
             eps_aud = None
             row["notes"].append("reports in %s; no exchange rate, so no P/E" % ccy)
+    if cdi and cdi != 1:
+        row["cdi_per_share"] = cdi
+        if eps_aud is not None:
+            eps_aud = round(eps_aud / cdi, 4)
+        row["notes"].append("quoted as CDIs, %s per share: EPS per CDI = EPS per share / %s" % (cdi, cdi))
     row["eps_ttm"] = eps_aud  # the screener's P/E uses eps_ttm; here it is the latest full year, in A$
     if price is not None and price_ccy in (None, "AUD"):
         row["price"] = price
@@ -244,6 +265,7 @@ def main(argv=None):
         print("Pass codes (BHP CSL), --universe or --holdings.", file=sys.stderr)
         return 2
     franking = A.load_json(A.path("franking.json", a.dir), {}) or {}
+    cdis = {A.code(k): v for k, v in (A.load_json(A.path("cdi.json", a.dir), {}) or {}).items()}
     fx_cache, rows, errors = {}, [], []
     for c in codes:
         try:
@@ -251,7 +273,8 @@ def main(argv=None):
             ccy = next((r[0][2] for r in ts.values() if r and r[0][2]), "AUD")
             if ccy not in fx_cache:
                 fx_cache[ccy] = fx_rate(ccy, a.offline)
-            rows.append(metrics_for(c, ts, price, pccy, divs, fx_cache[ccy], franking.get(c), a.now))
+            rows.append(metrics_for(c, ts, price, pccy, divs, fx_cache[ccy], franking.get(c), a.now,
+                                    cdis.get(c)))
         except Exception as e:
             errors.append("%s: %s" % (c, e))
     if a.metrics:

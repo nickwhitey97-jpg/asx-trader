@@ -362,6 +362,19 @@ class Analyst(TempDir):
         self.assertTrue(any("USD" in n for n in r["notes"]))
         self.assertEqual(r["dividends_ps_12m"], 1.75)
 
+    def test_cdi_ratio_divides_eps_before_pe(self):
+        # ResMed: 10 ASX CDIs per NYSE share, so EPS per CDI is a tenth of EPS per share
+        ts, (price, ccy, divs) = fund.fetch_one("BHP", FIX)
+        fx = fund.fx_rate("USD", FIX)
+        r = fund.metrics_for("BHP", ts, price, ccy, divs, fx, None, "2026-12-07T08:30:00+11:00", cdi=10)
+        self.assertAlmostEqual(r["eps_ttm"], 2.21 * 1.52 / 10, places=4)
+        self.assertEqual(r["pe"], round(45.12 / (2.21 * 1.52 / 10), 1))
+        self.assertEqual(r["cdi_per_share"], 10)
+        self.assertEqual(fund.CDI_PER_SHARE["RMD"], 10)
+        self.assertEqual(fund.CDI_PER_SHARE["360"], 3)
+        plain = fund.metrics_for("BHP", ts, price, ccy, divs, fx, None, "2026-12-07T08:30:00+11:00")
+        self.assertNotIn("cdi_per_share", plain)
+
     def test_metrics_file_keeps_director_columns(self):
         self.write("metrics.json", {"companies": [{"code": "WES", "ticker": "WES", "directors_buying_90d": 2}]})
         rc, _, err = quiet(fund.main, ["--dir", self.dir, "--offline", FIX, "--metrics", "WES", "BHP"])
