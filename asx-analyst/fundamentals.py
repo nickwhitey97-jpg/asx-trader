@@ -38,7 +38,8 @@ TS = ("https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/ti
 CHART = "https://query1.finance.yahoo.com/v8/finance/chart/%s?range=%s&interval=1d&events=div"
 
 TYPES = ["TotalRevenue", "GrossProfit", "OperatingIncome", "NetIncome", "DilutedEPS",
-         "FreeCashFlow", "TotalDebt", "StockholdersEquity", "DilutedAverageShares"]
+         "FreeCashFlow", "TotalDebt", "StockholdersEquity", "DilutedAverageShares",
+         "OrdinarySharesNumber"]
 
 
 def ts_url(asx_code, now=None):
@@ -103,20 +104,42 @@ def latest(ts, name, back=0):
     return rows[-1 - back]
 
 
+def derived_eps(ts, back=0):
+    """Net income / shares for the year `back` years before the latest net income.
+
+    Uses diluted average shares when Yahoo has them, otherwise the shares on
+    issue at year end (OrdinarySharesNumber), matched to the same year-end date.
+    """
+    date, ni, _ = latest(ts, "NetIncome", back)
+    if ni is None:
+        return None
+    for name in ("DilutedAverageShares", "OrdinarySharesNumber"):
+        sh = {d: v for d, v, _ in ts.get(name) or []}.get(date)
+        if sh:
+            return round(ni / sh, 4)
+    return None
+
+
 def metrics_for(asx_code, ts, price=None, price_ccy="AUD", divs=None, fx=None, franking=None, now=None):
     """One metrics row. fx: A$ per 1 unit of the reporting currency."""
     date, rev, ccy = latest(ts, "TotalRevenue")
     _, rev0, _ = latest(ts, "TotalRevenue", 1)
     _, gp, _ = latest(ts, "GrossProfit")
     _, op, _ = latest(ts, "OperatingIncome")
-    _, ni, _ = latest(ts, "NetIncome")
+    _, ni, ni_ccy = latest(ts, "NetIncome")
     _, ni0, _ = latest(ts, "NetIncome", 1)
     _, eps, eps_ccy = latest(ts, "DilutedEPS")
     _, eps0, _ = latest(ts, "DilutedEPS", 1)
+    eps_derived = False
+    if eps is None:
+        # Yahoo has stopped sending DilutedEPS for ASX codes; derive it from
+        # net income / diluted average shares for the same financial year.
+        eps, eps0 = derived_eps(ts), derived_eps(ts, 1)
+        eps_derived = eps is not None
     _, fcf, _ = latest(ts, "FreeCashFlow")
     _, debt, _ = latest(ts, "TotalDebt")
     _, eq, _ = latest(ts, "StockholdersEquity")
-    ccy = ccy or eps_ccy or "AUD"
+    ccy = ccy or eps_ccy or ni_ccy or "AUD"
     row = {
         "code": asx_code, "ticker": asx_code, "period_end": date, "reporting_currency": ccy,
         "revenue": rev, "revenue_growth_yoy": pct(rev, rev0),
@@ -128,6 +151,8 @@ def metrics_for(asx_code, ts, price=None, price_ccy="AUD", divs=None, fx=None, f
     }
     if gp is None and rev:
         row["notes"].append("no gross profit line (normal for banks and insurers)")
+    if eps_derived:
+        row["notes"].append("EPS worked out as net income / shares on issue (no reported EPS); check the 4E")
     eps_aud = eps
     if eps is not None and ccy != "AUD":
         if fx:
