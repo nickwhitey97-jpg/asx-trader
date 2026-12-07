@@ -43,7 +43,7 @@ TS = ("https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/ti
       "?symbol=%s&type=%s&period1=%d&period2=%d")
 CHART = "https://query1.finance.yahoo.com/v8/finance/chart/%s?range=%s&interval=1d&events=div"
 
-TYPES = ["TotalRevenue", "GrossProfit", "OperatingIncome", "NetIncome", "DilutedEPS",
+TYPES = ["TotalRevenue", "OperatingRevenue", "GrossProfit", "OperatingIncome", "NetIncome", "DilutedEPS",
          "FreeCashFlow", "TotalDebt", "StockholdersEquity", "DilutedAverageShares",
          "OrdinarySharesNumber"]
 
@@ -157,8 +157,11 @@ def metrics_for(asx_code, ts, price=None, price_ccy="AUD", divs=None, fx=None, f
     cdi: CDIs per share (default from CDI_PER_SHARE; 1 when not listed)."""
     if cdi is None:
         cdi = CDI_PER_SHARE.get(A.code(asx_code), 1)
-    date, rev, ccy = latest(ts, "TotalRevenue")
-    _, rev0, _ = year_before(ts, "TotalRevenue")
+    # Yahoo has stopped sending TotalRevenue for ASX codes (December 2026);
+    # OperatingRevenue carries the same figure, so fall back to it.
+    rev_key = "TotalRevenue" if ts.get("TotalRevenue") else "OperatingRevenue"
+    date, rev, ccy = latest(ts, rev_key)
+    _, rev0, _ = year_before(ts, rev_key)
     _, gp, _ = latest(ts, "GrossProfit")
     _, op, _ = latest(ts, "OperatingIncome")
     _, ni, ni_ccy = latest(ts, "NetIncome")
@@ -187,8 +190,14 @@ def metrics_for(asx_code, ts, price=None, price_ccy="AUD", divs=None, fx=None, f
     if gp is None and rev:
         row["notes"].append("no gross profit line (normal for banks and insurers)")
     for name, now_v, before in (("revenue", rev, rev0), ("net income", ni, ni0)):
-        if now_v is not None and before is None and len(ts.get("TotalRevenue" if name == "revenue" else "NetIncome") or []) > 1:
+        if now_v is not None and before is None and len(ts.get(rev_key if name == "revenue" else "NetIncome") or []) > 1:
             row["notes"].append("no %s figures for the year before the latest; growth left out (not year on year)" % name)
+    if rev_key == "OperatingRevenue" and rev is not None:
+        row["notes"].append("revenue is Yahoo's operating revenue line (no total revenue sent)")
+    if date is None:
+        # no revenue at all: date the row from the latest net income instead
+        date = latest(ts, "NetIncome")[0]
+        row["period_end"] = date
     if eps_derived:
         row["notes"].append("EPS worked out as net income / shares on issue (no reported EPS); check the 4E")
     eps_aud = eps

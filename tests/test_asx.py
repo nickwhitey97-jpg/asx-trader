@@ -394,6 +394,25 @@ class Analyst(TempDir):
         self.assertEqual(ok["eps_growth_yoy"], 100.0)
         self.assertFalse(any("year before" in n for n in ok["notes"]))
 
+    def test_operating_revenue_when_total_revenue_missing(self):
+        years = [("2025-06-30", 1647.0, 300.0), ("2026-06-30", 2349.0, 600.0)]
+        ts = {
+            "OperatingRevenue": [(d, r, "AUD") for d, r, _ in years],
+            "NetIncome": [(d, n, "AUD") for d, _, n in years],
+            "OrdinarySharesNumber": [(d, 100.0, "AUD") for d, _, _ in years],
+        }
+        r = fund.metrics_for("ZZZ", ts)
+        self.assertEqual(r["revenue"], 2349.0)
+        self.assertEqual(r["revenue_growth_yoy"], 42.6)
+        self.assertEqual(r["period_end"], "2026-06-30")
+        self.assertTrue(any("operating revenue" in n for n in r["notes"]))
+        self.assertFalse(any("no annual financials" in n for n in r["notes"]))
+        ts["TotalRevenue"] = [("2025-06-30", 1000.0, "AUD"), ("2026-06-30", 1100.0, "AUD")]
+        both = fund.metrics_for("ZZZ", ts)
+        self.assertEqual(both["revenue"], 1100.0)                # TotalRevenue still wins when sent
+        no_rev = fund.metrics_for("ZZZ", {"NetIncome": ts["NetIncome"]})
+        self.assertEqual(no_rev["period_end"], "2026-06-30")     # dated from net income
+
     def test_metrics_file_keeps_director_columns(self):
         self.write("metrics.json", {"companies": [{"code": "WES", "ticker": "WES", "directors_buying_90d": 2}]})
         rc, _, err = quiet(fund.main, ["--dir", self.dir, "--offline", FIX, "--metrics", "WES", "BHP"])
