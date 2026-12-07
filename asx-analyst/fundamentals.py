@@ -110,13 +110,32 @@ def latest(ts, name, back=0):
     return rows[-1 - back]
 
 
+def year_before(ts, name):
+    """(date, value, currency) for the financial year just before the latest one.
+
+    Only a row dated 11 to 13 months before the latest counts: when Yahoo has a
+    gap (no figures for last year), growth against an older year is not
+    year-on-year and is left out."""
+    rows = ts.get(name) or []
+    if len(rows) < 2:
+        return None, None, None
+    last = dt.date.fromisoformat(rows[-1][0])
+    for d, v, c in reversed(rows[:-1]):
+        gap = (last - dt.date.fromisoformat(d)).days
+        if 330 <= gap <= 400:
+            return d, v, c
+        if gap > 400:
+            break
+    return None, None, None
+
+
 def derived_eps(ts, back=0):
-    """Net income / shares for the year `back` years before the latest net income.
+    """Net income / shares for the latest year (back=0) or the year before it (back=1).
 
     Uses diluted average shares when Yahoo has them, otherwise the shares on
     issue at year end (OrdinarySharesNumber), matched to the same year-end date.
     """
-    date, ni, _ = latest(ts, "NetIncome", back)
+    date, ni, _ = latest(ts, "NetIncome") if back == 0 else year_before(ts, "NetIncome")
     if ni is None:
         return None
     for name in ("DilutedAverageShares", "OrdinarySharesNumber"):
@@ -139,13 +158,13 @@ def metrics_for(asx_code, ts, price=None, price_ccy="AUD", divs=None, fx=None, f
     if cdi is None:
         cdi = CDI_PER_SHARE.get(A.code(asx_code), 1)
     date, rev, ccy = latest(ts, "TotalRevenue")
-    _, rev0, _ = latest(ts, "TotalRevenue", 1)
+    _, rev0, _ = year_before(ts, "TotalRevenue")
     _, gp, _ = latest(ts, "GrossProfit")
     _, op, _ = latest(ts, "OperatingIncome")
     _, ni, ni_ccy = latest(ts, "NetIncome")
-    _, ni0, _ = latest(ts, "NetIncome", 1)
+    _, ni0, _ = year_before(ts, "NetIncome")
     _, eps, eps_ccy = latest(ts, "DilutedEPS")
-    _, eps0, _ = latest(ts, "DilutedEPS", 1)
+    _, eps0, _ = year_before(ts, "DilutedEPS")
     eps_derived = False
     if eps is None:
         # Yahoo has stopped sending DilutedEPS for ASX codes; derive it from
@@ -167,6 +186,9 @@ def metrics_for(asx_code, ts, price=None, price_ccy="AUD", divs=None, fx=None, f
     }
     if gp is None and rev:
         row["notes"].append("no gross profit line (normal for banks and insurers)")
+    for name, now_v, before in (("revenue", rev, rev0), ("net income", ni, ni0)):
+        if now_v is not None and before is None and len(ts.get("TotalRevenue" if name == "revenue" else "NetIncome") or []) > 1:
+            row["notes"].append("no %s figures for the year before the latest; growth left out (not year on year)" % name)
     if eps_derived:
         row["notes"].append("EPS worked out as net income / shares on issue (no reported EPS); check the 4E")
     eps_aud = eps

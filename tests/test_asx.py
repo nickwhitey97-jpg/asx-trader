@@ -375,6 +375,25 @@ class Analyst(TempDir):
         plain = fund.metrics_for("BHP", ts, price, ccy, divs, fx, None, "2026-12-07T08:30:00+11:00")
         self.assertNotIn("cdi_per_share", plain)
 
+    def test_growth_needs_consecutive_years(self):
+        def ts(years):
+            return {
+                "TotalRevenue": [(d, r, "AUD") for d, r, _ in years],
+                "NetIncome": [(d, n, "AUD") for d, _, n in years],
+                "OrdinarySharesNumber": [(d, 100.0, "AUD") for d, _, _ in years],
+            }
+        gap = fund.metrics_for("ZZZ", ts([("2024-06-30", 200.0, 20.0), ("2026-06-30", 800.0, 200.0)]))
+        self.assertIsNone(gap["revenue_growth_yoy"])        # FY24 -> FY26 is two years, not year on year
+        self.assertIsNone(gap["net_income_growth_yoy"])
+        self.assertIsNone(gap["eps_growth_yoy"])
+        self.assertTrue(any("year before" in n for n in gap["notes"]))
+        ok = fund.metrics_for("ZZZ", ts([("2024-06-30", 200.0, 20.0), ("2025-06-30", 400.0, 100.0),
+                                         ("2026-06-30", 800.0, 200.0)]))
+        self.assertEqual(ok["revenue_growth_yoy"], 100.0)
+        self.assertEqual(ok["net_income_growth_yoy"], 100.0)
+        self.assertEqual(ok["eps_growth_yoy"], 100.0)
+        self.assertFalse(any("year before" in n for n in ok["notes"]))
+
     def test_metrics_file_keeps_director_columns(self):
         self.write("metrics.json", {"companies": [{"code": "WES", "ticker": "WES", "directors_buying_90d": 2}]})
         rc, _, err = quiet(fund.main, ["--dir", self.dir, "--offline", FIX, "--metrics", "WES", "BHP"])
